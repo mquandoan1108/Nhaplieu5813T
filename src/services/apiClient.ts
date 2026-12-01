@@ -37,11 +37,19 @@ const TRIPS_HEADER_15 = [
 
 interface StaticAutoSheetRecord {
   webhookUrl: string;
+  bundledWebhookUrl?: string;
   sheetUrl: string;
   sheetTitle: string;
   targetTab: string;
   lastAutoSyncAt: string | null;
 }
+
+const DEFAULT_PUBLIC_SHEET_CONFIG = {
+  webhookUrl:
+    'https://script.google.com/macros/s/AKfycbypWC_mhKdtYv6tkke0dizKVnge6P98RLBtyaRkq6bm8UhFjC2FL6Pi7931sbn5za3t/exec',
+  sheetTitle: 'Google Sheet Nhật Ký Xe Tải',
+  targetTab: '',
+};
 
 interface StaticAuthRecord {
   username: string;
@@ -191,52 +199,82 @@ function writeStaticTrips(trips: TripLog[]) {
   }
 }
 
-async function readStaticAutoSheet(): Promise<StaticAutoSheetRecord> {
-  try {
-    const raw = localStorage.getItem(STATIC_AUTOSHEET_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<StaticAutoSheetRecord>;
-      return {
-        webhookUrl: parsed.webhookUrl || '',
-        sheetUrl: parsed.sheetUrl || '',
-        sheetTitle: parsed.sheetTitle || '',
-        targetTab: parsed.targetTab || '',
-        lastAutoSyncAt: parsed.lastAutoSyncAt || null,
-      };
-    }
-  } catch {
-    // Continue to static config file
-  }
+async function fetchBundledSheetConfig(): Promise<{
+  webhookUrl: string;
+  sheetUrl: string;
+  sheetTitle: string;
+  targetTab: string;
+}> {
+  const baseUrl = import.meta.env.BASE_URL || '/';
+  const normalizedBase = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
+  const candidates = [`${normalizedBase}sheet-config.json`, './sheet-config.json'];
 
-  try {
-    const res = await fetch('/sheet-config.json', { cache: 'no-store' });
-    if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
-      const cfg = (await res.json()) as Partial<StaticAutoSheetRecord>;
-      const record: StaticAutoSheetRecord = {
-        webhookUrl: cfg.webhookUrl || '',
-        sheetUrl: cfg.sheetUrl || '',
-        sheetTitle: cfg.sheetTitle || '',
-        targetTab: cfg.targetTab || '',
-        lastAutoSyncAt: null,
-      };
-      try {
-        localStorage.setItem(STATIC_AUTOSHEET_KEY, JSON.stringify(record));
-      } catch {
-        // Ignore storage errors
+  for (const url of candidates) {
+    try {
+      const res = await fetch(url, { cache: 'no-store' });
+      if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
+        const cfg = (await res.json()) as Partial<StaticAutoSheetRecord>;
+        if (cfg.webhookUrl) {
+          return {
+            webhookUrl: cfg.webhookUrl.trim(),
+            sheetUrl: (cfg.sheetUrl || '').trim(),
+            sheetTitle: (cfg.sheetTitle || DEFAULT_PUBLIC_SHEET_CONFIG.sheetTitle).trim(),
+            targetTab: (cfg.targetTab || '').trim(),
+          };
+        }
       }
-      return record;
+    } catch {
+      // Try next candidate
     }
-  } catch {
-    // Ignore missing config
   }
 
   return {
-    webhookUrl: '',
+    webhookUrl: DEFAULT_PUBLIC_SHEET_CONFIG.webhookUrl,
     sheetUrl: '',
-    sheetTitle: '',
-    targetTab: '',
-    lastAutoSyncAt: null,
+    sheetTitle: DEFAULT_PUBLIC_SHEET_CONFIG.sheetTitle,
+    targetTab: DEFAULT_PUBLIC_SHEET_CONFIG.targetTab,
   };
+}
+
+async function readStaticAutoSheet(): Promise<StaticAutoSheetRecord> {
+  const bundled = await fetchBundledSheetConfig();
+  let cached: Partial<StaticAutoSheetRecord> | null = null;
+
+  try {
+    const raw = localStorage.getItem(STATIC_AUTOSHEET_KEY);
+    if (raw) {
+      cached = JSON.parse(raw) as Partial<StaticAutoSheetRecord>;
+    }
+  } catch {
+    cached = null;
+  }
+
+  // Always pick up updated bundled webhookUrl when repo config changes or cache was empty
+  if (
+    cached &&
+    cached.webhookUrl &&
+    cached.bundledWebhookUrl === bundled.webhookUrl
+  ) {
+    return {
+      webhookUrl: cached.webhookUrl,
+      bundledWebhookUrl: cached.bundledWebhookUrl,
+      sheetUrl: cached.sheetUrl || '',
+      sheetTitle: cached.sheetTitle || bundled.sheetTitle,
+      targetTab: cached.targetTab ?? bundled.targetTab,
+      lastAutoSyncAt: cached.lastAutoSyncAt || null,
+    };
+  }
+
+  const record: StaticAutoSheetRecord = {
+    webhookUrl: bundled.webhookUrl,
+    bundledWebhookUrl: bundled.webhookUrl,
+    sheetUrl: bundled.sheetUrl || cached?.sheetUrl || '',
+    sheetTitle: bundled.sheetTitle || cached?.sheetTitle || '',
+    targetTab: bundled.targetTab ?? cached?.targetTab ?? '',
+    lastAutoSyncAt: cached?.lastAutoSyncAt || null,
+  };
+  writeStaticAutoSheet(record);
+  return record;
 }
 
 function writeStaticAutoSheet(record: StaticAutoSheetRecord) {
@@ -267,6 +305,9 @@ async function postToAppsScriptFromBrowser(webhookUrl: string, payload: unknown)
     throw new Error(check.error);
   }
 
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId = controller ? setTimeout(() => controller.abort(), 15000) : null;
+
   let res: globalThis.Response;
   try {
     // Use text/plain to keep CORS simple (Apps Script does not handle OPTIONS preflight)
@@ -275,11 +316,14 @@ async function postToAppsScriptFromBrowser(webhookUrl: string, payload: unknown)
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(payload),
       redirect: 'follow',
+      signal: controller?.signal,
     });
   } catch {
     throw new Error(
-      'Không gửi được tới Apps Script (có thể chưa bật quyền "Bất kỳ ai (Anyone)" hoặc chưa triển khai Phiên bản mới với mã doPost).'
+      'Không gửi được tới Apps Script (kiểm tra kết nối mạng hoặc quyền "Bất kỳ ai (Anyone)" trong Apps Script).'
     );
+  } finally {
+    if (timeoutId !== null) clearTimeout(timeoutId);
   }
 
   if (res.status === 401 || res.status === 403) {
@@ -777,6 +821,7 @@ export async function saveAutoSheetConfig(payload: {
 
     const updated: StaticAutoSheetRecord = {
       webhookUrl: nextWebhook,
+      bundledWebhookUrl: current.bundledWebhookUrl,
       sheetUrl: nextSheetUrl,
       sheetTitle: (payload.sheetTitle ?? current.sheetTitle).trim(),
       targetTab: (payload.targetTab ?? current.targetTab).trim(),
