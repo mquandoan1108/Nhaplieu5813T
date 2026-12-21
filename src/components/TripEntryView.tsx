@@ -8,7 +8,7 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   COMMON_CARGO_TYPES,
   getNowTimestampVN,
@@ -78,21 +78,31 @@ export function TripEntryView({
     sheetError?: string | null;
   } | null>(null);
 
-  // Sync only Odo & reefer starting meter when initial plate loads (never auto-fill driver name)
+  const hasEditedOdoDauRef = useRef(false);
+  const hasEditedReeferStartRef = useRef(false);
+
+  // Sync suggested Odo & reefer starting meter when plate loads, without overwriting user edits or clears
   useEffect(() => {
     if (!bienSo && vehicles.length > 0) {
       const first = vehicles[0];
       setBienSo(first.bienSo);
-      setOdoDau(String(first.odoHienTai));
-      setGioLanhBatDau(first.gioLanhHienTai || '');
+      if (!hasEditedOdoDauRef.current) {
+        setOdoDau(String(first.odoHienTai));
+      }
+      if (!hasEditedReeferStartRef.current) {
+        setGioLanhBatDau(first.gioLanhHienTai || '');
+      }
       return;
     }
     const current = vehicles.find((v) => v.bienSo === bienSo);
-    if (current && !odoDau) {
+    if (!current) return;
+    if (!hasEditedOdoDauRef.current) {
       setOdoDau(String(current.odoHienTai));
+    }
+    if (!hasEditedReeferStartRef.current) {
       setGioLanhBatDau(current.gioLanhHienTai || '');
     }
-  }, [vehicles, bienSo, odoDau]);
+  }, [vehicles, bienSo]);
 
   const filteredVehicles = useMemo(() => {
     return vehicles.filter((v) => {
@@ -116,6 +126,8 @@ export function TripEntryView({
   const handleSelectPlate = (plate: string) => {
     setBienSo(plate);
     setSubmittedTrip(null);
+    hasEditedOdoDauRef.current = false;
+    hasEditedReeferStartRef.current = false;
     const v = vehicles.find((item) => item.bienSo === plate);
     if (v) {
       setOdoDau(String(v.odoHienTai));
@@ -128,6 +140,8 @@ export function TripEntryView({
     const today = getTodayISO();
     setError(null);
     setSubmittedTrip(null);
+    hasEditedOdoDauRef.current = false;
+    hasEditedReeferStartRef.current = false;
     setNgay(today);
     setNgayKetThuc(today);
     setGioKhoiHanh(getCurrentTimeHHMM());
@@ -146,10 +160,13 @@ export function TripEntryView({
     setGhiChu('');
   };
 
-  const numOdoDau = Number(odoDau) || 0;
+  const hasOdoDau = odoDau.trim() !== '' && Number.isFinite(Number(odoDau));
+  const numOdoDau = hasOdoDau ? Number(odoDau) : 0;
   const numOdoCuoi = odoCuoi.trim() !== '' ? Number(odoCuoi) : null;
   const computedDistance =
-    numOdoCuoi !== null && numOdoCuoi >= numOdoDau ? numOdoCuoi - numOdoDau : 0;
+    hasOdoDau && numOdoCuoi !== null && numOdoCuoi >= numOdoDau
+      ? numOdoCuoi - numOdoDau
+      : 0;
 
   const computedReeferMinutes = diffReeferMinutes(gioLanhBatDau, gioLanhKetThuc);
   const hasValidReeferDiff =
@@ -189,8 +206,8 @@ export function TripEntryView({
       setError('Ngày kết thúc (NGÀY KT) không được nhỏ hơn ngày xuất phát (NGÀY XP).');
       return;
     }
-    if (numOdoDau < 0) {
-      setError('KM đầu không hợp lệ.');
+    if (!hasOdoDau || numOdoDau < 0) {
+      setError('Vui lòng nhập KM đầu hợp lệ.');
       return;
     }
     if (numOdoCuoi !== null && numOdoCuoi < numOdoDau) {
@@ -263,10 +280,12 @@ export function TripEntryView({
       setGioKetThuc('');
       setGioKhoiHanh(getCurrentTimeHHMM());
       if (numOdoCuoi !== null && numOdoCuoi >= numOdoDau) {
+        hasEditedOdoDauRef.current = false;
         setOdoDau(String(numOdoCuoi));
       }
       setOdoCuoi('');
       if (endReefer) {
+        hasEditedReeferStartRef.current = false;
         setGioLanhBatDau(endReefer);
       }
       setGioLanhKetThuc('');
@@ -599,7 +618,10 @@ export function TripEntryView({
                 type="number"
                 min={0}
                 value={odoDau}
-                onChange={(e) => setOdoDau(e.target.value)}
+                onChange={(e) => {
+                  hasEditedOdoDauRef.current = true;
+                  setOdoDau(e.target.value);
+                }}
                 required
                 className="h-11 w-full rounded-lg border border-slate-200 px-3 font-mono text-sm tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none"
               />
@@ -637,7 +659,10 @@ export function TripEntryView({
                 type="text"
                 inputMode="numeric"
                 value={gioLanhBatDau}
-                onChange={(e) => setGioLanhBatDau(e.target.value)}
+                onChange={(e) => {
+                  hasEditedReeferStartRef.current = true;
+                  setGioLanhBatDau(e.target.value);
+                }}
                 placeholder="VD: 4123:12"
                 className="h-11 w-full rounded-lg border border-slate-200 px-3 font-mono text-sm tabular-nums text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
               />
