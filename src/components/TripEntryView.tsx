@@ -51,9 +51,7 @@ export function TripEntryView({
 }: TripEntryViewProps) {
   const [tonnageFilter, setTonnageFilter] = useState<'ALL' | TonnageType>('ALL');
   const [plateSearch, setPlateSearch] = useState('');
-  const [bienSo, setBienSo] = useState(
-    () => vehicles.find((v) => v.trangThai === 'SanSang')?.bienSo || vehicles[0]?.bienSo || ''
-  );
+  const [bienSo, setBienSo] = useState('');
   const [ngay, setNgay] = useState(getTodayISO);
   const [ngayKetThuc, setNgayKetThuc] = useState(getTodayISO);
   const [gioKhoiHanh, setGioKhoiHanh] = useState(getCurrentTimeHHMM);
@@ -81,19 +79,27 @@ export function TripEntryView({
   const hasEditedOdoDauRef = useRef(false);
   const hasEditedReeferStartRef = useRef(false);
 
-  // Sync suggested Odo & reefer starting meter when plate loads, without overwriting user edits or clears
+  const filterVehicleList = (
+    list: PublicVehicleSummary[],
+    tonnage: 'ALL' | TonnageType,
+    search: string
+  ) => {
+    const q = search.trim().toLowerCase();
+    return list.filter((v) => {
+      if (tonnage !== 'ALL' && v.taiTrong !== tonnage) return false;
+      if (q) {
+        return (
+          v.bienSo.toLowerCase().includes(q) ||
+          v.taiTrong.toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+  };
+
+  // Sync suggested Odo & reefer starting meter only for the explicitly selected plate
   useEffect(() => {
-    if (!bienSo && vehicles.length > 0) {
-      const first = vehicles[0];
-      setBienSo(first.bienSo);
-      if (!hasEditedOdoDauRef.current) {
-        setOdoDau(String(first.odoHienTai));
-      }
-      if (!hasEditedReeferStartRef.current) {
-        setGioLanhBatDau(first.gioLanhHienTai || '');
-      }
-      return;
-    }
+    if (!bienSo) return;
     const current = vehicles.find((v) => v.bienSo === bienSo);
     if (!current) return;
     if (!hasEditedOdoDauRef.current) {
@@ -104,30 +110,27 @@ export function TripEntryView({
     }
   }, [vehicles, bienSo]);
 
-  const filteredVehicles = useMemo(() => {
-    return vehicles.filter((v) => {
-      if (tonnageFilter !== 'ALL' && v.taiTrong !== tonnageFilter) return false;
-      if (plateSearch.trim()) {
-        const q = plateSearch.trim().toLowerCase();
-        return (
-          v.bienSo.toLowerCase().includes(q) ||
-          v.taiTrong.toLowerCase().includes(q)
-        );
-      }
-      return true;
-    });
-  }, [vehicles, tonnageFilter, plateSearch]);
+  const filteredVehicles = useMemo(
+    () => filterVehicleList(vehicles, tonnageFilter, plateSearch),
+    [vehicles, tonnageFilter, plateSearch]
+  );
 
   const selectedVehicle = useMemo(
-    () => vehicles.find((v) => v.bienSo === bienSo) || null,
+    () => (bienSo ? vehicles.find((v) => v.bienSo === bienSo) || null : null),
     [vehicles, bienSo]
   );
 
-  const handleSelectPlate = (plate: string) => {
+  const applySelectedPlate = (plate: string) => {
     setBienSo(plate);
     setSubmittedTrip(null);
+    setError(null);
     hasEditedOdoDauRef.current = false;
     hasEditedReeferStartRef.current = false;
+    if (!plate) {
+      setOdoDau('');
+      setGioLanhBatDau('');
+      return;
+    }
     const v = vehicles.find((item) => item.bienSo === plate);
     if (v) {
       setOdoDau(String(v.odoHienTai));
@@ -135,13 +138,46 @@ export function TripEntryView({
     }
   };
 
+  const handleSelectPlate = (plate: string) => {
+    applySelectedPlate(plate);
+  };
+
+  const handleTonnageFilterChange = (nextTonnage: 'ALL' | TonnageType) => {
+    setTonnageFilter(nextTonnage);
+    const nextFiltered = filterVehicleList(vehicles, nextTonnage, plateSearch);
+    if (nextFiltered.length === 0) {
+      if (bienSo !== '') applySelectedPlate('');
+      return;
+    }
+    const stillVisible = bienSo !== '' && nextFiltered.some((v) => v.bienSo === bienSo);
+    if (!stillVisible && (nextTonnage !== 'ALL' || plateSearch.trim() !== '')) {
+      applySelectedPlate(nextFiltered[0].bienSo);
+    }
+  };
+
+  const handlePlateSearchChange = (nextSearch: string) => {
+    setPlateSearch(nextSearch);
+    const nextFiltered = filterVehicleList(vehicles, tonnageFilter, nextSearch);
+    if (nextFiltered.length === 0) {
+      if (bienSo !== '') applySelectedPlate('');
+      return;
+    }
+    const isFiltering = tonnageFilter !== 'ALL' || nextSearch.trim() !== '';
+    const stillVisible = bienSo !== '' && nextFiltered.some((v) => v.bienSo === bienSo);
+    if (isFiltering && !stillVisible) {
+      applySelectedPlate(nextFiltered[0].bienSo);
+    }
+  };
+
   const handleResetForm = () => {
-    const v = vehicles.find((item) => item.bienSo === bienSo) || vehicles[0];
     const today = getTodayISO();
     setError(null);
     setSubmittedTrip(null);
     hasEditedOdoDauRef.current = false;
     hasEditedReeferStartRef.current = false;
+    setTonnageFilter('ALL');
+    setPlateSearch('');
+    setBienSo('');
     setNgay(today);
     setNgayKetThuc(today);
     setGioKhoiHanh(getCurrentTimeHHMM());
@@ -153,9 +189,9 @@ export function TripEntryView({
     setMatHang('');
     setDiemDi('');
     setDiemDen('');
-    setOdoDau(v ? String(v.odoHienTai) : '0');
+    setOdoDau('');
     setOdoCuoi('');
-    setGioLanhBatDau(v?.gioLanhHienTai || '');
+    setGioLanhBatDau('');
     setGioLanhKetThuc('');
     setGhiChu('');
   };
@@ -182,7 +218,7 @@ export function TripEntryView({
     setError(null);
     setSubmittedTrip(null);
 
-    if (!bienSo) {
+    if (!bienSo || !filteredVehicles.some((v) => v.bienSo === bienSo)) {
       setError('Vui lòng chọn biển số xe.');
       return;
     }
@@ -392,7 +428,7 @@ export function TripEntryView({
                   <button
                     key={t}
                     type="button"
-                    onClick={() => setTonnageFilter(t)}
+                    onClick={() => handleTonnageFilterChange(t)}
                     className={`min-h-[32px] rounded-md px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
                       tonnageFilter === t
                         ? 'bg-white text-slate-900 shadow-xs'
@@ -411,7 +447,7 @@ export function TripEntryView({
                 <input
                   type="text"
                   value={plateSearch}
-                  onChange={(e) => setPlateSearch(e.target.value)}
+                  onChange={(e) => handlePlateSearchChange(e.target.value)}
                   placeholder="Tìm biển số xe..."
                   className="h-11 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
                 />
@@ -419,21 +455,39 @@ export function TripEntryView({
               <select
                 value={bienSo}
                 onChange={(e) => handleSelectPlate(e.target.value)}
-                className="h-11 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono text-sm font-semibold text-slate-900 focus:border-blue-600 focus:outline-none"
+                required
+                disabled={filteredVehicles.length === 0}
+                className="h-11 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono text-sm font-semibold text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-50 disabled:text-slate-400"
               >
-                {filteredVehicles.map((v) => (
-                  <option key={v.bienSo} value={v.bienSo}>
-                    {v.bienSo} · {v.taiTrong}
-                  </option>
-                ))}
+                {filteredVehicles.length === 0 ? (
+                  <option value="">Không tìm thấy biển số phù hợp</option>
+                ) : (
+                  <>
+                    <option value="">-- Chọn biển số xe --</option>
+                    {filteredVehicles.map((v) => (
+                      <option key={v.bienSo} value={v.bienSo}>
+                        {v.bienSo} · {v.taiTrong}
+                      </option>
+                    ))}
+                  </>
+                )}
               </select>
             </div>
-            {selectedVehicle && (
+            {selectedVehicle ? (
               <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                <span className="font-semibold text-slate-800">
+                  Đang chọn lưu:{' '}
+                  <span className="font-mono text-blue-700">{selectedVehicle.bienSo}</span>
+                </span>
+                <span aria-hidden="true">·</span>
                 <span>Loại hình: {selectedVehicle.taiTrong}</span>
                 <span aria-hidden="true">·</span>
                 <span>Khu vực: {selectedVehicle.khuVuc}</span>
               </div>
+            ) : (
+              <p className="text-xs text-amber-700">
+                Vui lòng tìm hoặc chọn đúng biển số xe trước khi lưu.
+              </p>
             )}
           </div>
 
