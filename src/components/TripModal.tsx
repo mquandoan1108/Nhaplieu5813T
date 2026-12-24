@@ -101,7 +101,7 @@ export function TripModal({
       setTuyenDuong('');
       setOdoDau(selected ? String(selected.odoHienTai) : '');
       setOdoCuoi('');
-      setGioLanhBatDau(selected?.gioLanhHienTai || '');
+      setGioLanhBatDau('');
       setGioLanhKetThuc('');
       setGhiChu('');
     }
@@ -148,7 +148,7 @@ export function TripModal({
     const v = vehicles.find((item) => item.bienSo === plate);
     if (v && mode === 'create') {
       setOdoDau(String(v.odoHienTai));
-      setGioLanhBatDau(v.gioLanhHienTai || '');
+      setGioLanhBatDau('');
     }
   };
 

@@ -77,7 +77,6 @@ export function TripEntryView({
   } | null>(null);
 
   const hasEditedOdoDauRef = useRef(false);
-  const hasEditedReeferStartRef = useRef(false);
 
   const filterVehicleList = (
     list: PublicVehicleSummary[],
@@ -97,16 +96,13 @@ export function TripEntryView({
     });
   };
 
-  // Sync suggested Odo & reefer starting meter only for the explicitly selected plate
+  // Sync suggested starting Odo only for the explicitly selected plate (never auto-fill reefer hours)
   useEffect(() => {
     if (!bienSo) return;
     const current = vehicles.find((v) => v.bienSo === bienSo);
     if (!current) return;
     if (!hasEditedOdoDauRef.current) {
       setOdoDau(String(current.odoHienTai));
-    }
-    if (!hasEditedReeferStartRef.current) {
-      setGioLanhBatDau(current.gioLanhHienTai || '');
     }
   }, [vehicles, bienSo]);
 
@@ -125,16 +121,14 @@ export function TripEntryView({
     setSubmittedTrip(null);
     setError(null);
     hasEditedOdoDauRef.current = false;
-    hasEditedReeferStartRef.current = false;
+    setGioLanhBatDau('');
     if (!plate) {
       setOdoDau('');
-      setGioLanhBatDau('');
       return;
     }
     const v = vehicles.find((item) => item.bienSo === plate);
     if (v) {
       setOdoDau(String(v.odoHienTai));
-      setGioLanhBatDau(v.gioLanhHienTai || '');
     }
   };
 
@@ -174,7 +168,6 @@ export function TripEntryView({
     setError(null);
     setSubmittedTrip(null);
     hasEditedOdoDauRef.current = false;
-    hasEditedReeferStartRef.current = false;
     setTonnageFilter('ALL');
     setPlateSearch('');
     setBienSo('');
@@ -320,10 +313,7 @@ export function TripEntryView({
         setOdoDau(String(numOdoCuoi));
       }
       setOdoCuoi('');
-      if (endReefer) {
-        hasEditedReeferStartRef.current = false;
-        setGioLanhBatDau(endReefer);
-      }
+      setGioLanhBatDau('');
       setGioLanhKetThuc('');
       setGhiChu('');
     } catch (err: unknown) {
@@ -713,10 +703,7 @@ export function TripEntryView({
                 type="text"
                 inputMode="numeric"
                 value={gioLanhBatDau}
-                onChange={(e) => {
-                  hasEditedReeferStartRef.current = true;
-                  setGioLanhBatDau(e.target.value);
-                }}
+                onChange={(e) => setGioLanhBatDau(e.target.value)}
                 placeholder="VD: 4123:12"
                 className="h-11 w-full rounded-lg border border-slate-200 px-3 font-mono text-sm tabular-nums text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
               />
