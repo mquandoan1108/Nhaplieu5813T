@@ -20,6 +20,7 @@ import {
   formatMinutesToHHMM,
   formatNumber,
   isValidReeferTime,
+  normalizeReeferTime,
   parseReeferMinutes,
 } from '../utils/fleetMetrics';
 
@@ -244,8 +245,8 @@ export function TripEntryView({
       return;
     }
 
-    const startReefer = gioLanhBatDau.trim();
-    const endReefer = gioLanhKetThuc.trim();
+    const startReefer = normalizeReeferTime(gioLanhBatDau);
+    const endReefer = normalizeReeferTime(gioLanhKetThuc);
 
     if (startReefer && !isValidReeferTime(startReefer)) {
       setError('Giờ lạnh XP phải đúng định dạng giờ:phút (ví dụ: 4123:12).');
@@ -701,7 +702,10 @@ export function TripEntryView({
               </label>
               <input
                 type="text"
-                inputMode="numeric"
+                inputMode="text"
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
                 value={gioLanhBatDau}
                 onChange={(e) => setGioLanhBatDau(e.target.value)}
                 placeholder="VD: 4123:12"
@@ -714,7 +718,10 @@ export function TripEntryView({
               </label>
               <input
                 type="text"
-                inputMode="numeric"
+                inputMode="text"
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
                 value={gioLanhKetThuc}
                 onChange={(e) => setGioLanhKetThuc(e.target.value)}
                 placeholder="VD: 4124:00"

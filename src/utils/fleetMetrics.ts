@@ -1,13 +1,17 @@
 const REEFER_TIME_REGEX = /^\d+:[0-5]\d$/;
 
+export function normalizeReeferTime(value: string): string {
+  return value.replace(/：/g, ':').replace(/\s+/g, '');
+}
+
 export function isValidReeferTime(value: string): boolean {
-  return REEFER_TIME_REGEX.test(value.trim());
+  return REEFER_TIME_REGEX.test(normalizeReeferTime(value));
 }
 
 export function parseReeferMinutes(value: string): number | null {
-  const trimmed = value.trim();
-  if (!REEFER_TIME_REGEX.test(trimmed)) return null;
-  const [hoursStr, minsStr] = trimmed.split(':');
+  const normalized = normalizeReeferTime(value);
+  if (!REEFER_TIME_REGEX.test(normalized)) return null;
+  const [hoursStr, minsStr] = normalized.split(':');
   const hours = Number(hoursStr);
   const mins = Number(minsStr);
   if (!Number.isFinite(hours) || !Number.isFinite(mins)) return null;
